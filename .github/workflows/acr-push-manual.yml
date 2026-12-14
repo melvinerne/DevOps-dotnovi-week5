@@ -9,7 +9,7 @@ permissions:
 
 env:
   ACR_NAME: dotnovitest
-  ACR_LOGIN_SERVER: h2c9d5hjcxe7debz.azurecr.io
+  ACR_LOGIN_SERVER: dotnovitest-h2c9d5hjcxe7debz.azurecr.io
 
 jobs:
   build-and-push:
