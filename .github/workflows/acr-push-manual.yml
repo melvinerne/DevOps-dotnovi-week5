@@ -1,24 +1,58 @@
-name: Manual build and push to ACR
+name: CI/CD
 
 on:
-  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [ main ]
 
 permissions:
-  id-token: write
   contents: read
 
 env:
   ACR_NAME: dotnovitest
   ACR_LOGIN_SERVER: dotnovitest-h2c9d5hjcxe7debz.azurecr.io
+  RESOURCE_GROUP: rg-bela-talentship-devops-2026-student006-erne
+  CONTAINER_APP: ca-dotnovi-lab
+  IMAGE: dotnovi:v2
 
 jobs:
-  build-and-push:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx eslint .
+      - run: npx prettier --check .
 
-      - name: Azure login (OIDC)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  publish:
+    needs: [ lint, test ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Login to Azure via OIDC
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -29,7 +63,16 @@ jobs:
         run: az acr login --name ${{ env.ACR_NAME }}
 
       - name: Build image
-        run: docker build -t ${{ env.ACR_LOGIN_SERVER }}/dotnovi:v1 .
+        run: docker build -t ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE }} .
 
       - name: Push image
-        run: docker push ${{ env.ACR_LOGIN_SERVER }}/dotnovi:v1
+        run: docker push ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE }}
+
+      - name: Deploy to Container App
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update \
+            --name ${{ env.CONTAINER_APP }} \
+            --resource-group ${{ env.RESOURCE_GROUP }} \
+            --image ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE }} \
+            --revision-suffix run-${{ github.run_number }}
